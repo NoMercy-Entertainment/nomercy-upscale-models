@@ -13,15 +13,14 @@ signature and the file hashes, and place the models next to its ffmpeg binary.
 
 ## Where this stands
 
-**No models are published yet.** The repository is on Forgejo, public, until
-its first models release; it then moves to the NoMercy-Entertainment
-organisation on GitHub, where the release workflow can run.
+**No models are published yet.** The release workflow has not run: it needs
+the signing key (`GPG_PRIVATE_KEY`) to be available to this repository.
 
 | What | State |
 |---|---|
 | `build.sh` | builds both models and passes its tests (`tests/build.test.sh`) |
 | The models it builds | byte for byte the files the filter's tests ran on |
-| `.github/workflows/release.yml` | written after the stemsplit workflow; **has not run**: it needs GitHub, the manifest action of the media server and the signing key |
+| `.github/workflows/release.yml` | written after the stemsplit workflow; **has not run**: it needs the signing key, and uses the manifest action of the media server |
 | The tests' files | in a release of their own, `test-fixtures-2026.12.08`, a pre-release; see "Test files" |
 | The filter itself | not in a released nomercy-ffmpeg yet |
 
@@ -109,7 +108,8 @@ which is which.
 |---|---|---|---|
 | `test-fixtures-2026.12.08` | `59aefeed36e796b4342683b43828574186f835b339b6577e5cdc028435508f06` | 29,505,045 B | the filter's repository at `53c487a`, PyTorch 2.12.1, numpy 2.5.1 |
 
-The package is made in the filter's repository, where the tests are:
+The package is made in the filter's repository (`ffmpeg-upscale`, public on
+Forgejo), where the tests are:
 `tests/fixtures.sh` makes the files (the only step that needs PyTorch) and
 `tests/fixtures-pack.sh` packs them, the same bytes every time for the same
 files. It is published by hand. The frames and PyTorch's pictures are not
@@ -117,7 +117,7 @@ promised to come out bit for bit the same on another machine or with another
 PyTorch, so a package is a record: a new one gets a new tag and a new row
 above, and the old ones stay.
 
-On GitHub the command is:
+The command is:
 
 ```sh
 gh release create test-fixtures-<date> --prerelease --latest=false \
@@ -125,9 +125,8 @@ gh release create test-fixtures-<date> --prerelease --latest=false \
   upscale-test-fixtures.tar.gz upscale-test-fixtures.tar.gz.sha256
 ```
 
-Releases do not move with the git history. When this repository goes to
-GitHub, the package of every tag above is uploaded again there, and its
-SHA-256 has to be the one in the table.
+A package is the file with the SHA-256 in the table, wherever it is fetched
+from: check it before unpacking.
 
 ## Consuming the model
 

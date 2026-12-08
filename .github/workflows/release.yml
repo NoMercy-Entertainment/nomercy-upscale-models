@@ -10,8 +10,8 @@ name: Release
 # SHA-256 written there. The conversion stamps no date, so a model that has
 # not changed has the same bytes in every release.
 #
-# Run by hand. Written for GitHub: the manifest action and the signing key
-# are there.
+# Run by hand. It uses the manifest action of the media server and needs the
+# signing key (GPG_PRIVATE_KEY) to be available to this repository.
 
 on:
   workflow_dispatch:
