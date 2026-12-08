@@ -13,21 +13,20 @@ signature and the file hashes, and place the models next to its ffmpeg binary.
 
 ## Where this stands
 
-**The two compact models are published.** The first release is `v2026.12.08`,
-made by the release workflow and signed. The media server can fetch it the way
-it fetches the whisper and stemsplit models; what it still needs is the code
-that asks for these models, and an ffmpeg that has the filter.
-
-**The two RRDBNet models and AnimeSR v2 are built here and come with the
-next release.**
+**All five models are published.** The latest release is `v2026.12.08.2231`,
+made by the release workflow and signed: the two compact models of the first
+release (`v2026.12.08`), byte for byte the same files, and with them the two
+RRDBNet models and AnimeSR v2. The media server can fetch it the way it
+fetches the whisper and stemsplit models; what it still needs is the code that
+asks for these models, and an ffmpeg that has the filter.
 
 | What | State |
 |---|---|
 | `build.sh` | builds all five models and passes its tests (`tests/build.test.sh`) |
 | The models it builds | byte for byte the files the filter's tests ran on |
-| `.github/workflows/release.yml` | ran once, for `v2026.12.08`, with the two compact models |
-| The release, checked from outside | the signature is valid for the key the media server embeds; every file agrees with the manifest and with its `.sha256`; both models ran in the filter as downloaded |
-| The tests' files | in a release of their own, `test-fixtures-2026.12.08`, a pre-release; see "Test files" |
+| `.github/workflows/release.yml` | ran twice: for `v2026.12.08` with the two compact models, and for `v2026.12.08.2231` with all five |
+| The latest release, checked from outside | the signature is valid for the key the media server embeds; every file agrees with the manifest and with its `.sha256`; every model is byte for byte the file the filter's tests ran on, on the CPU and on a GPU |
+| The tests' files | in releases of their own, pre-releases; the newest is `test-fixtures-2026.12.08.2231`; see "Test files" |
 | The filter itself | not in a released nomercy-ffmpeg yet |
 | The media server | does not ask for these models yet |
 
@@ -148,6 +147,7 @@ which is which.
 
 | Tag | SHA-256 of `upscale-test-fixtures.tar.gz` | Size | Made with |
 |---|---|---|---|
+| `test-fixtures-2026.12.08.2231` | `4ba6efe793c1cc97d1879b1ac4f7b33ed213dfca040ddee3201c672fc4a3b739` | 42,750,229 B | the filter's repository at `a531c6e`, PyTorch 2.12.1, numpy 2.5.1. With the RRDBNet tests' frames and the video model; the two RRDBNet models themselves come from the models release `v2026.12.08.2231` |
 | `test-fixtures-2026.12.08` | `59aefeed36e796b4342683b43828574186f835b339b6577e5cdc028435508f06` | 29,505,045 B | the filter's repository at `53c487a`, PyTorch 2.12.1, numpy 2.5.1 |
 
 The package is made in the filter's repository (`ffmpeg-upscale`, public on
