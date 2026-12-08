@@ -13,15 +13,16 @@ signature and the file hashes, and place the models next to its ffmpeg binary.
 
 ## Where this stands
 
-**Nothing is published yet.** The repository is private and on Forgejo until
-its first release; it then moves to the NoMercy-Entertainment organisation on
-GitHub, where the release workflow can run.
+**No models are published yet.** The repository is private and on Forgejo
+until its first models release; it then moves to the NoMercy-Entertainment
+organisation on GitHub, where the release workflow can run.
 
 | What | State |
 |---|---|
 | `build.sh` | builds both models and passes its tests (`tests/build.test.sh`) |
 | The models it builds | byte for byte the files the filter's tests ran on |
 | `.github/workflows/release.yml` | written after the stemsplit workflow; **has not run**: it needs GitHub, the manifest action of the media server and the signing key |
+| The tests' files | in a release of their own, `test-fixtures-2026.12.08`, a pre-release; see "Test files" |
 | The filter itself | not in a released nomercy-ffmpeg yet |
 
 ## Models
@@ -83,6 +84,50 @@ tested with. The plan of issue #107 is a converter in nomercy-ffmpeg
 (`tools/upscale-gguf`); when that exists the workflow takes it from there, as
 the stemsplit workflow takes its converters from a release. The hashes in
 `build.sh` stay the judge of what it makes.
+
+## Test files
+
+The filter's tests need models, frames and PyTorch's pictures of those frames.
+They are in releases of their own, tagged `test-fixtures-<year>.<month>.<day>`
+and marked as a **pre-release**. A pre-release is never the latest release, so
+the media server, which takes the latest, does not see them. A models release
+never holds them.
+
+Such a release has one file, `upscale-test-fixtures.tar.gz`, and its
+`.sha256`. Unpacked, the folder `upscale-test-fixtures` is what the tests of
+the filter take (`tests/filter.test.sh <ffmpeg> <folder>`), on any system,
+with python and numpy and without PyTorch. A test run names the tag and the
+SHA-256 it expects.
+
+**These are not models to use.** One file on purpose: inside,
+`realesr-general-x4v3.gguf` is the one model alone, where the published file
+of that name also holds the weak-denoise twin, and one model has F16 kernels
+so that the filter can be seen to refuse it. The README in the package says
+which is which.
+
+| Tag | SHA-256 of `upscale-test-fixtures.tar.gz` | Size | Made with |
+|---|---|---|---|
+| `test-fixtures-2026.12.08` | `59aefeed36e796b4342683b43828574186f835b339b6577e5cdc028435508f06` | 29,505,045 B | the filter's repository at `8a5eced`, PyTorch 2.12.1, numpy 2.5.1 |
+
+The package is made in the filter's repository, where the tests are:
+`tests/fixtures.sh` makes the files (the only step that needs PyTorch) and
+`tests/fixtures-pack.sh` packs them, the same bytes every time for the same
+files. It is published by hand. The frames and PyTorch's pictures are not
+promised to come out bit for bit the same on another machine or with another
+PyTorch, so a package is a record: a new one gets a new tag and a new row
+above, and the old ones stay.
+
+On GitHub the command is:
+
+```sh
+gh release create test-fixtures-<date> --prerelease --latest=false \
+  --title "Test files <date>" --notes-file notes.md \
+  upscale-test-fixtures.tar.gz upscale-test-fixtures.tar.gz.sha256
+```
+
+Releases do not move with the git history. When this repository goes to
+GitHub, the package of every tag above is uploaded again there, and its
+SHA-256 has to be the one in the table.
 
 ## Consuming the model
 
