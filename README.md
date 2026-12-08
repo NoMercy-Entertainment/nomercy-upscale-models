@@ -107,7 +107,7 @@ which is which.
 
 | Tag | SHA-256 of `upscale-test-fixtures.tar.gz` | Size | Made with |
 |---|---|---|---|
-| `test-fixtures-2026.12.08` | `59aefeed36e796b4342683b43828574186f835b339b6577e5cdc028435508f06` | 29,505,045 B | the filter's repository at `8a5eced`, PyTorch 2.12.1, numpy 2.5.1 |
+| `test-fixtures-2026.12.08` | `59aefeed36e796b4342683b43828574186f835b339b6577e5cdc028435508f06` | 29,505,045 B | the filter's repository at `53c487a`, PyTorch 2.12.1, numpy 2.5.1 |
 
 The package is made in the filter's repository, where the tests are:
 `tests/fixtures.sh` makes the files (the only step that needs PyTorch) and
