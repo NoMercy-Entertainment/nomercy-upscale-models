@@ -1,0 +1,100 @@
+# nomercy-upscale-models
+
+Pre-built super-resolution models in GGUF format for the `upscale` video
+filter of [nomercy-ffmpeg](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg)
+(issue [#107](https://github.com/NoMercy-Entertainment/nomercy-ffmpeg/issues/107)).
+
+Every release carries the model files, one `.sha256` sidecar per file, a
+`manifest.json` and its detached signature `manifest.json.sig`, produced the
+same way as the [stemsplit models](https://github.com/NoMercy-Entertainment/nomercy-stemsplit-models)
+and the [whisper models](https://github.com/NoMercy-Entertainment/nomercy-whisper-models).
+The NoMercy MediaServer is to download the latest release, verify the manifest
+signature and the file hashes, and place the models next to its ffmpeg binary.
+
+## Where this stands
+
+**Nothing is published yet.** The repository is private and on Forgejo until
+its first release; it then moves to the NoMercy-Entertainment organisation on
+GitHub, where the release workflow can run.
+
+| What | State |
+|---|---|
+| `build.sh` | builds both models and passes its tests (`tests/build.test.sh`) |
+| The models it builds | byte for byte the files the filter's tests ran on |
+| `.github/workflows/release.yml` | written after the stemsplit workflow; **has not run**: it needs GitHub, the manifest action of the media server and the signing key |
+| The filter itself | not in a released nomercy-ffmpeg yet |
+
+## Models
+
+| file | architecture | made from | size | licence |
+|---|---|---|---|---|
+| `realesr-animevideov3.gguf` | `srvgg-compact-v1`, 16 + 2 convolutions of 64 channels, x4, F32 | `realesr-animevideov3.pth` | 2,489,792 B | BSD 3-Clause (Xintao Wang) |
+| `realesr-general-x4v3.gguf` | `srvgg-compact-v1`, 32 + 2 convolutions of 64 channels, x4, F32, with a denoise pair | `realesr-general-x4v3.pth` and `realesr-general-wdn-x4v3.pth` | 9,721,312 B | BSD 3-Clause (Xintao Wang) |
+
+- `realesr-animevideov3` is for animation: it keeps line art clean and leaves
+  the texture of the drawing.
+- `realesr-general-x4v3` is for everything else. The file holds the model and
+  its weak-denoise twin, and the filter's `denoise` option blends the two:
+  `denoise=1` is `realesr-general-x4v3` as it is, `denoise=0` is
+  `realesr-general-wdn-x4v3`, and the default 0.5 is Real-ESRGAN's own default.
+  So the three official weight files are two model files here.
+- Both make the picture four times as wide and as high.
+
+The models were not made by NoMercy Entertainment. They are the official
+weights of [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (release
+v0.2.5.0), copied bit for bit into another file format.
+`NOTICE-realesrgan-models.md`, in this repository and in every release, names
+the sources and carries the licence.
+
+## How a release is built
+
+`build.sh <out dir>` does all of it, here or in the workflow:
+
+1. It downloads the three official `.pth` files by a fixed URL and refuses any
+   whose SHA-256 is not the one written in `build.sh`.
+2. It converts them with `converter/convert.py`, which checks every tensor's
+   name, shape and type before it writes anything.
+3. Each model must have the SHA-256 written in `build.sh`. The conversion
+   copies the weights and stamps no date, so the same weights give the same
+   bytes every time. A model that comes out different has changed, and is
+   refused. A model that has not changed keeps its SHA-256 from release to
+   release, so nobody has to convert a library again for nothing.
+4. It writes a `.sha256` beside every model and copies the notice in. The
+   folder gets nothing else: a release publishes everything in it.
+
+```sh
+./build.sh release           # needs python3 with torch and numpy, curl, sha256sum
+tests/build.test.sh          # the tests of build.sh
+```
+
+The workflow `Release` (`release.yml`, run by hand) runs the tests and the
+build, makes the signed manifest with the media server's action, checks the
+signature with the key the media server uses, and publishes the release as
+latest, tagged `v<year>.<month>.<day>`. Any failed check stops the run before
+anything is published.
+
+Nothing model-related is committed to this repository; the models are build
+artifacts regenerated from the published weights.
+
+### The converter
+
+`converter/convert.py` is a copy of the converter the filter was developed and
+tested with. The plan of issue #107 is a converter in nomercy-ffmpeg
+(`tools/upscale-gguf`); when that exists the workflow takes it from there, as
+the stemsplit workflow takes its converters from a release. The hashes in
+`build.sh` stay the judge of what it makes.
+
+## Consuming the model
+
+The filter takes the model as a path, and frames as planar float RGB. The
+colour conversion is written out in the filtergraph. On Windows a drive
+letter's colon splits the filter argument, so either run ffmpeg with the
+model's directory as the working directory and pass a relative name, or escape
+the colon as `\\:`.
+
+```
+ffmpeg -i dvd.mkv -vf "scale=in_color_matrix=bt601:in_range=tv:out_range=pc,format=gbrpf32le,upscale=model=realesr-general-x4v3.gguf,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p10le" out.mkv
+```
+
+This is a filter for converting ahead of time, not for playing live: a desktop
+GPU with 8 GB does a 720x576 frame in about 0.1 s, a CPU in several seconds.

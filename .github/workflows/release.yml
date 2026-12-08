@@ -1,0 +1,174 @@
+name: Release
+
+# Builds the upscale models from the official Real-ESRGAN weights and
+# publishes them with a SHA-256 sidecar per file and a signed manifest.json:
+# the shape the whisper and stemsplit models have, so the media server can
+# verify them with the code it already has.
+#
+# build.sh does the building and holds every hash: the official weights are
+# fetched by a fixed URL and checked, and each model must come out with the
+# SHA-256 written there. The conversion stamps no date, so a model that has
+# not changed has the same bytes in every release.
+#
+# Run by hand. Written for GitHub: the manifest action and the signing key
+# are there.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # The key the media server checks every manifest with, and its primary
+  # fingerprint. Source: src/NoMercy.Setup/Resources/nomercy-public-key.asc in
+  # NoMercy-Entertainment/nomercy-media-server (the file the server embeds).
+  MEDIA_SERVER_KEY_URL: https://raw.githubusercontent.com/NoMercy-Entertainment/nomercy-media-server/master/src/NoMercy.Setup/Resources/nomercy-public-key.asc
+  MEDIA_SERVER_KEY_FPR: B8CE23865511524D442F7DCF9A4B71002C09D6B8
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Get the media server's public key
+        # To check the new signature before anything is published.
+        run: |
+          set -eu
+          home="$RUNNER_TEMP/media-server-gnupg"
+          mkdir -m 700 "$home"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/media-server-key.asc" "$MEDIA_SERVER_KEY_URL"
+          GNUPGHOME="$home" gpg --batch --import "$RUNNER_TEMP/media-server-key.asc"
+          fpr=$(GNUPGHOME="$home" gpg --batch --with-colons --list-keys | awk -F: '/^fpr/{print $10; exit}')
+          if [ "$fpr" != "$MEDIA_SERVER_KEY_FPR" ]; then
+            echo "::error::the media server's key has fingerprint $fpr, expected $MEDIA_SERVER_KEY_FPR"
+            exit 1
+          fi
+          echo "MEDIA_SERVER_GNUPGHOME=$home" >> "$GITHUB_ENV"
+          echo "media server key $fpr"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyTorch and numpy
+        # The CPU build: the converter only reads the weights. The versions are
+        # not pinned, because the result is: every model must have the SHA-256
+        # written in build.sh.
+        run: |
+          set -eu
+          pip install --index-url https://download.pytorch.org/whl/cpu torch
+          pip install numpy
+          python3 -c 'import torch, numpy; print("torch", torch.__version__, "numpy", numpy.__version__)'
+
+      - name: Test the build script
+        # Also downloads the weights into work/weights, where the build finds them.
+        run: bash tests/build.test.sh
+
+      - name: Build the models
+        run: |
+          set -eu
+          bash build.sh release
+          test "$(find release -maxdepth 1 -name '*.gguf' | wc -l)" -eq 2
+          ls -l release/
+
+      - name: Choose the release tag
+        id: tag
+        run: |
+          set -eu
+          tag="v$(date -u +%Y.%m.%d)"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            tag="${tag}.$(date -u +%H%M)"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "release tag: $tag"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Generate signed manifest
+        uses: NoMercy-Entertainment/nomercy-media-server/.github/actions/generate-release-manifest@master
+        with:
+          output-dir: release
+          version: ${{ steps.tag.outputs.tag }}
+          gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
+
+      - name: Require the signature
+        run: |
+          set -eu
+          if [ ! -s release/manifest.json.sig ]; then
+            echo "::error::manifest.json.sig is missing: GPG_PRIVATE_KEY is not available to this repository, and the media server refuses an unsigned manifest for models"
+            exit 1
+          fi
+          ls -l release/
+
+      - name: Check the manifest as the media server will
+        run: |
+          set -eu
+          status=$(GNUPGHOME="$MEDIA_SERVER_GNUPGHOME" gpg --batch --status-fd 1 \
+            --verify release/manifest.json.sig release/manifest.json 2>/dev/null || true)
+          if ! printf '%s\n' "$status" | awk -v fpr="$MEDIA_SERVER_KEY_FPR" \
+               '$2 == "VALIDSIG" && $NF == fpr {ok = 1} END {exit !ok}'; then
+            echo "::error::manifest.json.sig is not a valid signature by the media server's key $MEDIA_SERVER_KEY_FPR"
+            exit 1
+          fi
+          for f in release/*.gguf; do
+            name=$(basename "$f")
+            actual=$(sha256sum "$f" | awk '{print $1}')
+            sidecar=$(tr -d '[:space:]' < "$f.sha256")
+            listed=$(jq -r --arg name "$name" \
+              '[.assets[] | select(.name == $name) | .sha256] | if length == 1 then .[0] else "" end' \
+              release/manifest.json)
+            if [ "$actual" != "$sidecar" ] || [ "$actual" != "$listed" ]; then
+              echo "::error::$name: file $actual, .sha256 $sidecar, manifest \"$listed\"; all three must agree"
+              exit 1
+            fi
+            # The hash build.sh checked, once more after the manifest step.
+            if ! grep -q "^$name  *$actual " build.sh; then
+              echo "::error::$name has SHA-256 $actual, which is not the one written in build.sh"
+              exit 1
+            fi
+          done
+          echo "signature valid; every file, sidecar, manifest entry and build.sh agree"
+
+      - name: Write the release notes
+        run: |
+          set -eu
+          {
+            echo "The models of the \`upscale\` video filter of nomercy-ffmpeg."
+            echo
+            echo "Converted from the official Real-ESRGAN weights (release v0.2.5.0, BSD 3-Clause, Xintao Wang) with converter/convert.py of this repository at commit $GITHUB_SHA. The weights are copied bit for bit. Each file has the SHA-256 written in build.sh, so a model that has not changed has the same bytes in every release."
+            echo
+            echo '```'
+            for f in release/*.gguf; do
+              echo "$(cat "$f.sha256")  $(basename "$f")"
+            done
+            echo '```'
+            echo
+            echo "\`realesr-general-x4v3.gguf\` holds the model and its weak-denoise twin; the filter's \`denoise\` option blends them."
+            echo
+            echo "These models were not made by NoMercy Entertainment. See NOTICE-realesrgan-models.md for the sources and the licence."
+            echo
+            echo "Every file has a .sha256 sidecar; manifest.json lists them all and manifest.json.sig signs it."
+          } > release-notes.md
+          cat release-notes.md
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -eu
+          gh release create "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Upscale models $RELEASE_TAG" \
+            --notes-file release-notes.md \
+            --latest \
+            release/*

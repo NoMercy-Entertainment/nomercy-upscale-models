@@ -1,0 +1,7 @@
+# Weights and models are downloaded or built, never committed.
+*.pth
+*.gguf
+*.sha256
+/work/
+/release/
+__pycache__/
