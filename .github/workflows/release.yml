@@ -77,7 +77,7 @@ jobs:
         run: |
           set -eu
           bash build.sh release
-          test "$(find release -maxdepth 1 -name '*.gguf' | wc -l)" -eq 2
+          test "$(find release -maxdepth 1 -name '*.gguf' | wc -l)" -eq 4
           ls -l release/
 
       - name: Choose the release tag
@@ -144,7 +144,7 @@ jobs:
           {
             echo "The models of the \`upscale\` video filter of nomercy-ffmpeg."
             echo
-            echo "Converted from the official Real-ESRGAN weights (release v0.2.5.0, BSD 3-Clause, Xintao Wang) with converter/convert.py of this repository at commit $GITHUB_SHA. The weights are copied bit for bit. Each file has the SHA-256 written in build.sh, so a model that has not changed has the same bytes in every release."
+            echo "Converted from the official Real-ESRGAN weights (BSD 3-Clause, Xintao Wang) with converter/convert.py of this repository at commit $GITHUB_SHA. The weights are copied bit for bit. Each file has the SHA-256 written in build.sh, so a model that has not changed has the same bytes in every release."
             echo
             echo '```'
             for f in release/*.gguf; do

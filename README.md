@@ -13,16 +13,19 @@ signature and the file hashes, and place the models next to its ffmpeg binary.
 
 ## Where this stands
 
-**The models are published.** The first release is `v2026.12.08`, made by the
-release workflow and signed. The media server can fetch it the way it fetches
-the whisper and stemsplit models; what it still needs is the code that asks
-for these models, and an ffmpeg that has the filter.
+**The two compact models are published.** The first release is `v2026.12.08`,
+made by the release workflow and signed. The media server can fetch it the way
+it fetches the whisper and stemsplit models; what it still needs is the code
+that asks for these models, and an ffmpeg that has the filter.
+
+**The two RRDBNet models are built here and not released yet.** They come with
+the next release.
 
 | What | State |
 |---|---|
-| `build.sh` | builds both models and passes its tests (`tests/build.test.sh`) |
+| `build.sh` | builds all four models and passes its tests (`tests/build.test.sh`) |
 | The models it builds | byte for byte the files the filter's tests ran on |
-| `.github/workflows/release.yml` | ran once, for `v2026.12.08` |
+| `.github/workflows/release.yml` | ran once, for `v2026.12.08`, with the two compact models |
 | The release, checked from outside | the signature is valid for the key the media server embeds; every file agrees with the manifest and with its `.sha256`; both models ran in the filter as downloaded |
 | The tests' files | in a release of their own, `test-fixtures-2026.12.08`, a pre-release; see "Test files" |
 | The filter itself | not in a released nomercy-ffmpeg yet |
@@ -34,6 +37,8 @@ for these models, and an ffmpeg that has the filter.
 |---|---|---|---|---|
 | `realesr-animevideov3.gguf` | `srvgg-compact-v1`, 16 + 2 convolutions of 64 channels, x4, F32 | `realesr-animevideov3.pth` | 2,489,792 B | BSD 3-Clause (Xintao Wang) |
 | `realesr-general-x4v3.gguf` | `srvgg-compact-v1`, 32 + 2 convolutions of 64 channels, x4, F32, with a denoise pair | `realesr-general-x4v3.pth` and `realesr-general-wdn-x4v3.pth` | 9,721,312 B | BSD 3-Clause (Xintao Wang) |
+| `RealESRGAN_x4plus.gguf` | `rrdbnet-v1`, 23 blocks of 64 channels, x4, F32 | `RealESRGAN_x4plus.pth` | 66,848,256 B | BSD 3-Clause (Xintao Wang) |
+| `RealESRGAN_x2plus.gguf` | `rrdbnet-v1`, 23 blocks of 64 channels, x2, F32 | `RealESRGAN_x2plus.pth` | 66,868,992 B | BSD 3-Clause (Xintao Wang) |
 
 - `realesr-animevideov3` is for animation: it keeps line art clean and leaves
   the texture of the drawing.
@@ -43,10 +48,19 @@ for these models, and an ffmpeg that has the filter.
   `realesr-general-wdn-x4v3`, and the default 0.5 is Real-ESRGAN's own default.
   So the three official weight files are two model files here.
 - Both make the picture four times as wide and as high.
+- `RealESRGAN_x4plus` and `RealESRGAN_x2plus` are the quality tier for live
+  action: a network thirty times the work of the compact ones, for a job that
+  may take a night. The first enlarges four times, the second two times. They
+  need the filter from version 0.2.0 on.
+- A frame is computed in tiles when it does not fit in memory in one piece.
+  With the compact models that changes nothing in the picture. The RRDBNet
+  models see too far for that; each of their files names the overlap at which
+  a tile's edge stays under one step of an 8-bit picture, and the filter uses
+  it unless told another.
 
 The models were not made by NoMercy Entertainment. They are the official
-weights of [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (release
-v0.2.5.0), copied bit for bit into another file format.
+weights of [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN), copied bit
+for bit into another file format.
 `NOTICE-realesrgan-models.md`, in this repository and in every release, names
 the sources and carries the licence.
 
@@ -54,7 +68,7 @@ the sources and carries the licence.
 
 `build.sh <out dir>` does all of it, here or in the workflow:
 
-1. It downloads the three official `.pth` files by a fixed URL and refuses any
+1. It downloads the five official `.pth` files by a fixed URL and refuses any
    whose SHA-256 is not the one written in `build.sh`.
 2. It converts them with `converter/convert.py`, which checks every tensor's
    name, shape and type before it writes anything.

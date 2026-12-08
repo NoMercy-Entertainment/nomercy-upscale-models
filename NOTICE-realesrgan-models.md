@@ -12,9 +12,15 @@ come from.
 | `realesr-animevideov3.gguf` | `realesr-animevideov3.pth` | `b8a8376811077954d82ca3fcf476f1ac3da3e8a68a4f4d71363008000a18b75d` |
 | `realesr-general-x4v3.gguf` | `realesr-general-x4v3.pth` | `8dc7edb9ac80ccdc30c3a5dca6616509367f05fbc184ad95b731f05bece96292` |
 | | and `realesr-general-wdn-x4v3.pth` | `1641f8c4464b9f097c9fdda5589273713f67cf59f3d909e0bd688f0cee269dca` |
+| `RealESRGAN_x4plus.gguf` | `RealESRGAN_x4plus.pth` | `4fa0d38905f75ac06eb49a7951b426670021be3018265fd191d2125df9d682f1` |
+| `RealESRGAN_x2plus.gguf` | `RealESRGAN_x2plus.pth` | `49fafd45f8fd7aa8d31ab2a22d14d91b536c34494a5cfe31eb5d89c2fa266abb` |
 
-All three source files are assets of the Real-ESRGAN release
-[v0.2.5.0](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0).
+The source files are assets of Real-ESRGAN's own releases: the first three of
+[v0.2.5.0](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0),
+`RealESRGAN_x4plus.pth` of
+[v0.1.0](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.1.0) and
+`RealESRGAN_x2plus.pth` of
+[v0.2.1](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.1).
 
 `realesr-general-x4v3.gguf` holds two sets of weights: the model and its
 weak-denoise twin. The `upscale` filter blends them with its `denoise` option,

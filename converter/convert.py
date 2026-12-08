@@ -1,15 +1,30 @@
 #!/usr/bin/env python3
-"""Real-ESRGAN Compact (SRVGGNetCompact) weights, .pth -> GGUF.
+"""Real-ESRGAN weights, .pth -> GGUF, for the upscale filter.
 
     convert.py <in.pth> <out.gguf> [--pair <wdn.pth>] [--f16]
 
-The network (realesrgan/archs/srvgg_arch.py):
+Two networks, told apart by what is in the file.
+
+Real-ESRGAN Compact, `srvgg-compact-v1` (realesrgan/archs/srvgg_arch.py):
 
     body.0             conv3x3(3 -> num_feat)
     body.1             PReLU(num_feat)
     body.2k, body.2k+1 conv3x3(num_feat -> num_feat), PReLU      k = 1 .. num_conv
     body.last          conv3x3(num_feat -> 3 * scale^2)
     PixelShuffle(scale), plus the input upsampled nearest-neighbour
+
+RRDBNet, `rrdbnet-v1` (basicsr/archs/rrdbnet_arch.py):
+
+    conv_first         conv3x3(3 * unshuffle^2 -> num_feat), after PixelUnshuffle(unshuffle)
+    body.b.rdbR.convK  num_block blocks of three residual dense blocks of five
+                       convolutions with LeakyReLU(0.2); a fifth of each block is
+                       added to its input
+    conv_body          conv3x3, added to conv_first's output
+    conv_up1, conv_up2 conv3x3 with LeakyReLU, each after doubling nearest-neighbour
+    conv_hr, conv_last conv3x3 with LeakyReLU between them
+
+    It enlarges four times inside; a model with unshuffle 2 works at half the
+    size and comes out at twice the input. Its tensors keep PyTorch's names.
 
 Every tensor's name, shape and type is checked before anything is written.
 The GGUF is written by hand (version 3): this must not need more than
@@ -113,6 +128,80 @@ def read(src, f16):
     return sha, (scale, num_feat, num_conv), tensors
 
 
+def state_dict(src):
+    ckpt = torch.load(src, map_location="cpu", weights_only=True)
+    for key in ("params_ema", "params"):
+        if key in ckpt:
+            ckpt = ckpt[key]
+            break
+    return {k: v.detach().cpu().numpy() for k, v in ckpt.items()}
+
+
+def read_rrdb(src, f16):
+    """One RRDBNet .pth, checked: its SHA-256, (scale, num_feat, num_block,
+    num_grow_ch, unshuffle) and its tensors, under the names PyTorch gives them."""
+    sha = hashlib.sha256(open(src, "rb").read()).hexdigest()
+    sd = state_dict(src)
+    first = sd["conv_first.weight"]
+    num_feat = first.shape[0]
+    unshuffle = int(round((first.shape[1] / 3) ** 0.5))
+    if first.shape != (num_feat, 3 * unshuffle * unshuffle, 3, 3) or unshuffle not in (1, 2, 4):
+        sys.exit("%s: conv_first.weight has shape %s, expected (num_feat, 3, 12 or 48, 3, 3)" % (src, first.shape))
+    blocks = sorted({int(k.split(".")[1]) for k in sd if k.startswith("body.")})
+    if not blocks or blocks != list(range(len(blocks))):
+        sys.exit("%s: not an RRDBNet state dict: its blocks are not body.0 .. body.N" % src)
+    num_block = len(blocks)
+    num_grow = sd["body.0.rdb1.conv1.weight"].shape[0]
+
+    # every convolution of the network: name, input channels, output channels
+    convs = [("conv_first", 3 * unshuffle * unshuffle, num_feat)]
+    for b in range(num_block):
+        for r in (1, 2, 3):
+            for c in (1, 2, 3, 4, 5):
+                convs.append(("body.%d.rdb%d.conv%d" % (b, r, c), num_feat + (c - 1) * num_grow, num_grow if c < 5 else num_feat))
+    for name in ("conv_body", "conv_up1", "conv_up2", "conv_hr"):
+        convs.append((name, num_feat, num_feat))
+    convs.append(("conv_last", num_feat, 3))
+
+    tensors = []
+    for name, ic, oc in convs:
+        w, b = sd.get(name + ".weight"), sd.get(name + ".bias")
+        if w is None or w.shape != (oc, ic, 3, 3) or w.dtype != np.float32:
+            sys.exit("%s: %s.weight is missing or not (%d, %d, 3, 3) float32" % (src, name, oc, ic))
+        if b is None or b.shape != (oc,) or b.dtype != np.float32:
+            sys.exit("%s: %s.bias is missing or not (%d,) float32" % (src, name, oc))
+        tensors.append((name + ".weight", w.astype(np.float16) if f16 else w, GGUF_F16 if f16 else GGUF_F32))
+        # as [1, 1, C, 1] in ggml, so that it broadcasts over [W, H, C, N]
+        tensors.append((name + ".bias", b.reshape(1, oc, 1, 1), GGUF_F32))
+    if len(sd) != len(tensors):
+        sys.exit("%s: %d tensors, an RRDBNet of %d blocks has %d" % (src, len(sd), num_block, len(tensors)))
+    return sha, (4 // unshuffle, num_feat, num_block, num_grow, unshuffle), tensors
+
+
+def rrdb_radius(num_block, unshuffle):
+    """How far a pixel of the output sees, in input pixels, rounded up: one
+    pixel a convolution at the network's own size (conv_first, fifteen a block,
+    conv_body), then a half for conv_up1 after the first doubling and a quarter
+    each for conv_up2, conv_hr and conv_last after the second."""
+    quarters = 4 * (2 + 15 * num_block) + 2 + 3
+    return unshuffle * ((quarters + 3) // 4)
+
+
+# The overlap an RRDBNet's tiles get by default, in input pixels, by the
+# model's unshuffle. The radius above is exact and far too large to tile with
+# (349 pixels), but what is far away weighs little. Measured in PyTorch on the
+# two official models: the middle of a frame computed from a piece of it with
+# a margin, against the same middle from the whole frame. Largest difference,
+# on a synthetic frame and on a real one:
+#
+#   RealESRGAN_x4plus   margin 32: 0.037   48: 0.013   64: 0.007   80: 0.0010   96: 0.0001
+#   RealESRGAN_x2plus   margin 64: 0.069   96: 0.022  128: 0.012  160: 0.0047  192: 0.0003
+#
+# One step of an 8-bit picture is 0.0039. These are the smallest margins tried
+# that stay under it on both frames.
+RRDB_TILE_OVERLAP = {1: 80, 2: 192, 4: 384}
+
+
 def main():
     args, pair, f16 = [], None, False
     argv = sys.argv[1:]
@@ -131,6 +220,30 @@ def main():
     src, dst = args
 
     # --- read and check everything before writing anything -----------------
+    if "conv_first.weight" in state_dict(src):
+        if pair:
+            sys.exit("--pair is for Real-ESRGAN Compact models; %s is an RRDBNet" % src)
+        sha, (scale, num_feat, num_block, num_grow, unshuffle), tensors = read_rrdb(src, f16)
+        kvs = [
+            kv_str("general.architecture", "upscale"),
+            kv_u32("general.alignment", ALIGN),
+            kv_str("upscale.arch", "rrdbnet-v1"),
+            kv_u32("upscale.scale", scale),
+            kv_u32("upscale.num_feat", num_feat),
+            kv_u32("upscale.num_block", num_block),
+            kv_u32("upscale.num_grow_ch", num_grow),
+            kv_u32("upscale.unshuffle", unshuffle),
+            kv_str("upscale.act_type", "leakyrelu-0.2"),
+            kv_u32("upscale.receptive_radius", rrdb_radius(num_block, unshuffle)),
+            kv_u32("upscale.tile_overlap", RRDB_TILE_OVERLAP[unshuffle]),
+            kv_str("upscale.source_sha256", sha),
+        ]
+        write(dst, kvs, tensors)
+        print("%s: rrdbnet-v1, scale %d, num_feat %d, num_block %d, num_grow_ch %d, unshuffle %d, %d tensors, %d parameters, kernels %s, source sha256 %s"
+              % (dst, scale, num_feat, num_block, num_grow, unshuffle, len(tensors),
+                 sum(int(np.prod(a.shape)) for _, a, _ in tensors), "F16" if f16 else "F32", sha[:16]))
+        return
+
     sha, shape, tensors = read(src, f16)
     scale, num_feat, num_conv = shape
     kvs = [
@@ -157,7 +270,14 @@ def main():
         tensors += [("wdn." + name, arr, gtype) for name, arr, gtype in pair_tensors]
         kvs += [kv_u32("upscale.denoise_pair", 1), kv_str("upscale.pair_sha256", pair_sha)]
 
-    # --- write --------------------------------------------------------------
+    write(dst, kvs, tensors)
+    params = sum(int(np.prod(a.shape)) for _, a, _ in tensors)
+    print("%s: scale %d, num_feat %d, num_conv %d, %d tensors, %d parameters, kernels %s, source sha256 %s%s"
+          % (dst, scale, num_feat, num_conv, len(tensors), params, "F16" if f16 else "F32", sha[:16],
+             ", denoise pair with sha256 %s" % pair_sha[:16] if pair else ""))
+
+
+def write(dst, kvs, tensors):
     infos, blobs, offset = b"", [], 0
     for name, arr, gtype in tensors:
         data = np.ascontiguousarray(arr).tobytes()
@@ -173,10 +293,6 @@ def main():
         f.write(head)
         for blob in blobs:
             f.write(blob)
-    params = sum(int(np.prod(a.shape)) for _, a, _ in tensors)
-    print("%s: scale %d, num_feat %d, num_conv %d, %d tensors, %d parameters, kernels %s, source sha256 %s%s"
-          % (dst, scale, num_feat, num_conv, len(tensors), params, "F16" if f16 else "F32", sha[:16],
-             ", denoise pair with sha256 %s" % pair_sha[:16] if pair else ""))
 
 
 if __name__ == "__main__":

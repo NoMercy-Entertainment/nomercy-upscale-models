@@ -16,12 +16,14 @@ fails=0
 ok()  { echo "ok    $1"; }
 bad() { echo "FAIL  $1"; [ $# -gt 1 ] && echo "      $2"; fails=$((fails + 1)); }
 
-FILES="NOTICE-realesrgan-models.md realesr-animevideov3.gguf realesr-animevideov3.gguf.sha256 realesr-general-x4v3.gguf realesr-general-x4v3.gguf.sha256"
+MODELS="RealESRGAN_x2plus.gguf RealESRGAN_x4plus.gguf realesr-animevideov3.gguf realesr-general-x4v3.gguf"
+# in the order of the bytes, whatever the machine's language
+FILES="NOTICE-realesrgan-models.md RealESRGAN_x2plus.gguf RealESRGAN_x2plus.gguf.sha256 RealESRGAN_x4plus.gguf RealESRGAN_x4plus.gguf.sha256 realesr-animevideov3.gguf realesr-animevideov3.gguf.sha256 realesr-general-x4v3.gguf realesr-general-x4v3.gguf.sha256"
 
 # 1. a build gives the files of a release, and nothing else
-name="a build gives the two models, a .sha256 for each, and the notice"
+name="a build gives the four models, a .sha256 for each, and the notice"
 if out="$(bash "$root/build.sh" "$tmp/release" "$cache" 2>&1)"; then
-    have="$(cd "$tmp/release" && ls -A | tr '\n' ' ' | sed 's/ $//')"
+    have="$(cd "$tmp/release" && ls -A | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
     if [ "$have" = "$FILES" ]; then ok "$name"; else bad "$name" "the folder has: $have"; fi
 else
     bad "$name" "build.sh failed: $(echo "$out" | tail -n 3)"
@@ -30,7 +32,7 @@ fi
 # 2. every .sha256 is the SHA-256 of its file, alone on one line, and the one build.sh names
 name="each .sha256 holds the SHA-256 of its file and nothing else"
 what=""
-for f in realesr-animevideov3.gguf realesr-general-x4v3.gguf; do
+for f in $MODELS; do
     [ -f "$tmp/release/$f" ] || { what="$what $f is missing;"; continue; }
     real="$(sha256sum "$tmp/release/$f" | awk '{print $1}')"
     [ "$(cat "$tmp/release/$f.sha256")" = "$real" ] || what="$what $f.sha256 is not the hash alone;"
@@ -40,20 +42,21 @@ if [ -z "$what" ]; then ok "$name"; else bad "$name" "$what"; fi
 
 # 3. a second build gives the same bytes
 name="a second build gives the same bytes"
-if bash "$root/build.sh" "$tmp/again" "$cache" >/dev/null 2>&1 &&
-   cmp -s "$tmp/release/realesr-animevideov3.gguf" "$tmp/again/realesr-animevideov3.gguf" &&
-   cmp -s "$tmp/release/realesr-general-x4v3.gguf" "$tmp/again/realesr-general-x4v3.gguf"; then
-    ok "$name"
-else
-    bad "$name"
-fi
+what=""
+bash "$root/build.sh" "$tmp/again" "$cache" >/dev/null 2>&1 || what=" the second build failed;"
+for f in $MODELS; do
+    cmp -s "$tmp/release/$f" "$tmp/again/$f" || what="$what $f differs;"
+done
+if [ -z "$what" ]; then ok "$name"; else bad "$name" "$what"; fi
 
 # 4. the notice names every source file by its SHA-256 and carries the licence
-name="the notice names the three source files by SHA-256 and holds the BSD licence"
+name="the notice names the five source files by SHA-256 and holds the BSD licence"
 what=""
 for sum in b8a8376811077954d82ca3fcf476f1ac3da3e8a68a4f4d71363008000a18b75d \
            8dc7edb9ac80ccdc30c3a5dca6616509367f05fbc184ad95b731f05bece96292 \
-           1641f8c4464b9f097c9fdda5589273713f67cf59f3d909e0bd688f0cee269dca; do
+           1641f8c4464b9f097c9fdda5589273713f67cf59f3d909e0bd688f0cee269dca \
+           4fa0d38905f75ac06eb49a7951b426670021be3018265fd191d2125df9d682f1 \
+           49fafd45f8fd7aa8d31ab2a22d14d91b536c34494a5cfe31eb5d89c2fa266abb; do
     grep -q "$sum" "$tmp/release/NOTICE-realesrgan-models.md" 2>/dev/null || what="$what $sum is not in it;"
 done
 grep -q "Copyright (c) 2021, Xintao Wang" "$tmp/release/NOTICE-realesrgan-models.md" 2>/dev/null || what="$what no copyright line;"
