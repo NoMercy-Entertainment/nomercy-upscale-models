@@ -13,16 +13,20 @@ signature and the file hashes, and place the models next to its ffmpeg binary.
 
 ## Where this stands
 
-**No models are published yet.** The release workflow has not run: it needs
-the signing key (`GPG_PRIVATE_KEY`) to be available to this repository.
+**The models are published.** The first release is `v2026.12.08`, made by the
+release workflow and signed. The media server can fetch it the way it fetches
+the whisper and stemsplit models; what it still needs is the code that asks
+for these models, and an ffmpeg that has the filter.
 
 | What | State |
 |---|---|
 | `build.sh` | builds both models and passes its tests (`tests/build.test.sh`) |
 | The models it builds | byte for byte the files the filter's tests ran on |
-| `.github/workflows/release.yml` | written after the stemsplit workflow; **has not run**: it needs the signing key, and uses the manifest action of the media server |
+| `.github/workflows/release.yml` | ran once, for `v2026.12.08` |
+| The release, checked from outside | the signature is valid for the key the media server embeds; every file agrees with the manifest and with its `.sha256`; both models ran in the filter as downloaded |
 | The tests' files | in a release of their own, `test-fixtures-2026.12.08`, a pre-release; see "Test files" |
 | The filter itself | not in a released nomercy-ffmpeg yet |
+| The media server | does not ask for these models yet |
 
 ## Models
 
