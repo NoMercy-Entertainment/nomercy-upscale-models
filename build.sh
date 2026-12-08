@@ -1,6 +1,6 @@
 #!/bin/bash
-# Build the files of a release: the official Real-ESRGAN weights in, the GGUF
-# models of the upscale filter out.
+# Build the files of a release: the official weights of Real-ESRGAN and of
+# AnimeSR in, the GGUF models of the upscale filter out.
 #
 #   build.sh <out dir> [weights cache dir]
 #
@@ -12,8 +12,8 @@
 #
 # <out dir> must not exist or be empty. It is filled only when everything
 # checked out: with the models, a .sha256 beside each (the hash alone, as the
-# media server reads it), and the notice. Nothing else goes into it, because a
-# release publishes everything in it.
+# media server reads it), and the notices. Nothing else goes into it, because
+# a release publishes everything in it.
 #
 # The weights are kept in [weights cache dir], work/weights unless given.
 # Needs python3 with torch and numpy, curl and sha256sum.
@@ -25,22 +25,29 @@ die() { echo "build.sh: $*" >&2; exit 1; }
 out="$1"
 here="$(cd "$(dirname "$0")" && pwd)"
 cache="${2:-$here/work/weights}"
-source_url=https://github.com/xinntao/Real-ESRGAN/releases/download
+realesrgan=https://github.com/xinntao/Real-ESRGAN/releases/download
+# AnimeSR's authors publish their weights in a Google Drive folder only. The
+# file is kept, unchanged, in a pre-release of this repository.
+sources=https://github.com/NoMercy-Entertainment/nomercy-upscale-models/releases/download
+notices="NOTICE-realesrgan-models.md NOTICE-animesr-models.md"
 
 if [ -e "$out" ] && [ -n "$(ls -A "$out" 2>/dev/null)" ]; then
     die "$out is not empty; a release publishes everything in it"
 fi
-[ -f "$here/NOTICE-realesrgan-models.md" ] || die "there is no NOTICE-realesrgan-models.md beside build.sh"
+for f in $notices; do
+    [ -f "$here/$f" ] || die "there is no $f beside build.sh"
+done
 
-# The official weights: the release of Real-ESRGAN each is an asset of, its
-# file name and its SHA-256.
-weights='
-v0.2.5.0  realesr-animevideov3.pth      b8a8376811077954d82ca3fcf476f1ac3da3e8a68a4f4d71363008000a18b75d
-v0.2.5.0  realesr-general-x4v3.pth      8dc7edb9ac80ccdc30c3a5dca6616509367f05fbc184ad95b731f05bece96292
-v0.2.5.0  realesr-general-wdn-x4v3.pth  1641f8c4464b9f097c9fdda5589273713f67cf59f3d909e0bd688f0cee269dca
-v0.1.0    RealESRGAN_x4plus.pth         4fa0d38905f75ac06eb49a7951b426670021be3018265fd191d2125df9d682f1
-v0.2.1    RealESRGAN_x2plus.pth         49fafd45f8fd7aa8d31ab2a22d14d91b536c34494a5cfe31eb5d89c2fa266abb
-'
+# The official weights: the release each is an asset of, its file name and
+# its SHA-256.
+weights="
+$realesrgan/v0.2.5.0       realesr-animevideov3.pth      b8a8376811077954d82ca3fcf476f1ac3da3e8a68a4f4d71363008000a18b75d
+$realesrgan/v0.2.5.0       realesr-general-x4v3.pth      8dc7edb9ac80ccdc30c3a5dca6616509367f05fbc184ad95b731f05bece96292
+$realesrgan/v0.2.5.0       realesr-general-wdn-x4v3.pth  1641f8c4464b9f097c9fdda5589273713f67cf59f3d909e0bd688f0cee269dca
+$realesrgan/v0.1.0         RealESRGAN_x4plus.pth         4fa0d38905f75ac06eb49a7951b426670021be3018265fd191d2125df9d682f1
+$realesrgan/v0.2.1         RealESRGAN_x2plus.pth         49fafd45f8fd7aa8d31ab2a22d14d91b536c34494a5cfe31eb5d89c2fa266abb
+$sources/sources-2026.12.08  AnimeSR_v2.pth              d0f29c8966b53718828bd424bbdc306e7ff0cbf6350beadaf8b5b2500b108548
+"
 # The models: file name, its SHA-256, the weights it is made from, and the
 # weights of its weak-denoise twin ("-" when it has none).
 models='
@@ -48,16 +55,17 @@ realesr-animevideov3.gguf  d2f6f7aae29093ffc48fac93f990c2fb323715b85aab5cc71b057
 realesr-general-x4v3.gguf  aa4ac4acc20edb2cd937c2416387d90b85f184772a3904e7c346b5bb26954ac2  realesr-general-x4v3.pth  realesr-general-wdn-x4v3.pth
 RealESRGAN_x4plus.gguf     29adef275e014db8b7039028ad86a283bacab5f1f0de3b18282a4dff192b59de  RealESRGAN_x4plus.pth     -
 RealESRGAN_x2plus.gguf     1b9f5b856ebe4382ea111a9cdc37267b6cbc328d0726606f2f55f1fd1c6a8d2b  RealESRGAN_x2plus.pth     -
+AnimeSR_v2.gguf            93a33094125e970244ffd08c03dfec79d25375d0c88a545948be1de7ae47bc7d  AnimeSR_v2.pth            -
 '
 
 # has_sha256 <file> <sha256>
 has_sha256() { [ "$(sha256sum "$1" | awk '{print $1}')" = "$2" ]; }
 
 mkdir -p "$cache"
-echo "$weights" | while read -r tag name sum; do
-    [ -n "$tag" ] || continue
+echo "$weights" | while read -r url name sum; do
+    [ -n "$url" ] || continue
     if [ ! -f "$cache/$name" ]; then
-        curl -fsSL --retry 3 -o "$cache/$name.part" "$source_url/$tag/$name" || die "cannot download $source_url/$tag/$name"
+        curl -fsSL --retry 3 -o "$cache/$name.part" "$url/$name" || die "cannot download $url/$name"
         mv "$cache/$name.part" "$cache/$name"
     fi
     has_sha256 "$cache/$name" "$sum" || die "$cache/$name does not have the SHA-256 $sum of the official file"
@@ -81,7 +89,9 @@ echo "$models" | while read -r name sum main pair; do
         die "$name does not have the SHA-256 $sum written in build.sh, but $(sha256sum "$stage/$name" | awk '{print $1}'): the model changed"
     echo "$sum" >"$stage/$name.sha256"
 done
-cp "$here/NOTICE-realesrgan-models.md" "$stage/"
+for f in $notices; do
+    cp "$here/$f" "$stage/"
+done
 
 mkdir -p "$out"
 mv "$stage"/* "$out"/

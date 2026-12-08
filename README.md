@@ -18,12 +18,12 @@ made by the release workflow and signed. The media server can fetch it the way
 it fetches the whisper and stemsplit models; what it still needs is the code
 that asks for these models, and an ffmpeg that has the filter.
 
-**The two RRDBNet models are built here and not released yet.** They come with
-the next release.
+**The two RRDBNet models and AnimeSR v2 are built here and come with the
+next release.**
 
 | What | State |
 |---|---|
-| `build.sh` | builds all four models and passes its tests (`tests/build.test.sh`) |
+| `build.sh` | builds all five models and passes its tests (`tests/build.test.sh`) |
 | The models it builds | byte for byte the files the filter's tests ran on |
 | `.github/workflows/release.yml` | ran once, for `v2026.12.08`, with the two compact models |
 | The release, checked from outside | the signature is valid for the key the media server embeds; every file agrees with the manifest and with its `.sha256`; both models ran in the filter as downloaded |
@@ -39,6 +39,7 @@ the next release.
 | `realesr-general-x4v3.gguf` | `srvgg-compact-v1`, 32 + 2 convolutions of 64 channels, x4, F32, with a denoise pair | `realesr-general-x4v3.pth` and `realesr-general-wdn-x4v3.pth` | 9,721,312 B | BSD 3-Clause (Xintao Wang) |
 | `RealESRGAN_x4plus.gguf` | `rrdbnet-v1`, 23 blocks of 64 channels, x4, F32 | `RealESRGAN_x4plus.pth` | 66,848,256 B | BSD 3-Clause (Xintao Wang) |
 | `RealESRGAN_x2plus.gguf` | `rrdbnet-v1`, 23 blocks of 64 channels, x2, F32 | `RealESRGAN_x2plus.pth` | 66,868,992 B | BSD 3-Clause (Xintao Wang) |
+| `AnimeSR_v2.gguf` | `animesr-v2`, a video model, 10 residual blocks of 64 channels at three sizes, x4, F32 | `AnimeSR_v2.pth` | 5,986,848 B | Apache 2.0 (Tencent) |
 
 - `realesr-animevideov3` is for animation: it keeps line art clean and leaves
   the texture of the drawing.
@@ -47,29 +48,42 @@ the next release.
   `denoise=1` is `realesr-general-x4v3` as it is, `denoise=0` is
   `realesr-general-wdn-x4v3`, and the default 0.5 is Real-ESRGAN's own default.
   So the three official weight files are two model files here.
-- Both make the picture four times as wide and as high.
+- Both make the picture four times as wide and as high, and so does
+  `AnimeSR_v2`.
 - `RealESRGAN_x4plus` and `RealESRGAN_x2plus` are the quality tier for live
   action: a network thirty times the work of the compact ones, for a job that
   may take a night. The first enlarges four times, the second two times. They
   need the filter from version 0.2.0 on.
+- `AnimeSR_v2` is a video model for animation. It does not take a frame at a
+  time: it looks at the frame before and the frame after, and remembers the
+  scene. The filter therefore gives its frames one frame later, and starts
+  the model anew at a change of scene, which it finds the way FFmpeg's
+  `scdet` does (the filter's `scene` option is the threshold). It is one and
+  a half to two times the work of the compact models. It needs the filter
+  from version 0.3.0 on.
 - A frame is computed in tiles when it does not fit in memory in one piece.
-  With the compact models that changes nothing in the picture. The RRDBNet
+  With the compact models and with `AnimeSR_v2` that changes nothing in the
+  picture. The RRDBNet
   models see too far for that; each of their files names the overlap at which
   a tile's edge stays under one step of an 8-bit picture, and the filter uses
   it unless told another.
 
 The models were not made by NoMercy Entertainment. They are the official
-weights of [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN), copied bit
-for bit into another file format.
-`NOTICE-realesrgan-models.md`, in this repository and in every release, names
-the sources and carries the licence.
+weights of [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) and of
+[AnimeSR](https://github.com/TencentARC/AnimeSR), copied bit for bit into
+another file format. `NOTICE-realesrgan-models.md` and
+`NOTICE-animesr-models.md`, in this repository and in every release, name the
+sources and carry the licences.
 
 ## How a release is built
 
 `build.sh <out dir>` does all of it, here or in the workflow:
 
-1. It downloads the five official `.pth` files by a fixed URL and refuses any
-   whose SHA-256 is not the one written in `build.sh`.
+1. It downloads the six official `.pth` files by a fixed URL and refuses any
+   whose SHA-256 is not the one written in `build.sh`. Five are assets of
+   Real-ESRGAN's own releases. AnimeSR's authors publish theirs in a Google
+   Drive folder only, so that file is kept, unchanged, in a pre-release of
+   this repository; see "Source files".
 2. It converts them with `converter/convert.py`, which checks every tensor's
    name, shape and type before it writes anything.
 3. Each model must have the SHA-256 written in `build.sh`. The conversion
@@ -77,7 +91,7 @@ the sources and carries the licence.
    bytes every time. A model that comes out different has changed, and is
    refused. A model that has not changed keeps its SHA-256 from release to
    release, so nobody has to convert a library again for nothing.
-4. It writes a `.sha256` beside every model and copies the notice in. The
+4. It writes a `.sha256` beside every model and copies the notices in. The
    folder gets nothing else: a release publishes everything in it.
 
 ```sh
@@ -101,6 +115,16 @@ tested with. The plan of issue #107 is a converter in nomercy-ffmpeg
 (`tools/upscale-gguf`); when that exists the workflow takes it from there, as
 the stemsplit workflow takes its converters from a release. The hashes in
 `build.sh` stay the judge of what it makes.
+
+## Source files
+
+One source file is kept here, because its authors do not publish it at a URL
+a build can rely on: `AnimeSR_v2.pth`, in the release `sources-2026.12.08`,
+with the licence file of AnimeSR's repository beside it. That release is a
+**pre-release**, like the test files below, so it is never the latest and the
+media server does not see it. The file is the authors' own, byte for byte
+(SHA-256 `d0f29c8966b53718828bd424bbdc306e7ff0cbf6350beadaf8b5b2500b108548`);
+`build.sh` checks that before it converts anything.
 
 ## Test files
 

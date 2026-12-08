@@ -26,6 +26,18 @@ RRDBNet, `rrdbnet-v1` (basicsr/archs/rrdbnet_arch.py):
     It enlarges four times inside; a model with unshuffle 2 works at half the
     size and comes out at twice the input. Its tensors keep PyTorch's names.
 
+AnimeSR v2, `animesr-v2` (animesr/archs/vsr_arch.py, MSRSWVSR): a video model.
+
+    recurrent_cell.conv_s1_first.0     conv3x3(9 + 48 + num_feat -> num_feat): three frames,
+                                       the picture of the frame before folded 4x4, the state
+    recurrent_cell.conv_s2_first.0     conv3x3 at a step of 2, and again for conv_s4_first.0
+    recurrent_cell.body_sN_first.b     residual blocks (conv, ReLU, conv) at the full, the
+                                       half and the quarter size: 5, 3 and 2 of them
+    recurrent_cell.fusion.0, .2        conv3x3 over the three sizes side by side, to 48
+                                       channels of picture and num_feat of state
+
+    Its tensors keep PyTorch's names too.
+
 Every tensor's name, shape and type is checked before anything is written.
 The GGUF is written by hand (version 3): this must not need more than
 PyTorch.
@@ -201,6 +213,53 @@ def rrdb_radius(num_block, unshuffle):
 # that stay under it on both frames.
 RRDB_TILE_OVERLAP = {1: 80, 2: 192, 4: 384}
 
+# How far one step of AnimeSR v2 sees, in input pixels. Measured in PyTorch:
+# the middle of a frame from a piece with a margin, with a state and a
+# previous picture that are not zero, is off by 0.006 at a margin of 20 and by
+# rounding alone (2e-7) from 24 on. A video in tiles with this overlap is the
+# whole frame to rounding, frame after frame, as long as the state is kept
+# for the whole frame and every tile is cut out of it.
+ANIMESR_V2_RADIUS = 24
+
+
+def read_animesr(src, f16):
+    """AnimeSR's .pth (MSRSWVSR), checked: its SHA-256, (num_feat, blocks at
+    the three sizes) and its tensors, under the names PyTorch gives them."""
+    sha = hashlib.sha256(open(src, "rb").read()).hexdigest()
+    sd = state_dict(src)
+    cell = "recurrent_cell."
+    num_feat = sd[cell + "conv_s1_first.0.weight"].shape[0]
+    blocks = tuple(len({int(k.split(".")[2]) for k in sd if k.startswith(cell + "body_s%d_first." % s)}) for s in (1, 2, 4))
+    netscale = 4
+    in_ch = 9 + 3 * netscale * netscale + num_feat
+    out_ch = num_feat + 3 * netscale * netscale
+
+    # every convolution: name, input channels, output channels
+    convs = [(cell + "conv_s1_first.0", in_ch, num_feat),
+             (cell + "conv_s2_first.0", num_feat, num_feat),
+             (cell + "conv_s4_first.0", num_feat, num_feat)]
+    for s, n in zip((1, 2, 4), blocks):
+        for b in range(n):
+            convs.append((cell + "body_s%d_first.%d.conv1" % (s, b), num_feat, num_feat))
+            convs.append((cell + "body_s%d_first.%d.conv2" % (s, b), num_feat, num_feat))
+    convs.append((cell + "fusion.0", 3 * num_feat, 2 * out_ch))
+    convs.append((cell + "fusion.2", 2 * out_ch, out_ch))
+
+    tensors = []
+    for name, ic, oc in convs:
+        w, b = sd.get(name + ".weight"), sd.get(name + ".bias")
+        if w is None or w.shape != (oc, ic, 3, 3) or w.dtype != np.float32:
+            sys.exit("%s: %s.weight is missing or not (%d, %d, 3, 3) float32" % (src, name, oc, ic))
+        if b is None or b.shape != (oc,) or b.dtype != np.float32:
+            sys.exit("%s: %s.bias is missing or not (%d,) float32" % (src, name, oc))
+        tensors.append((name + ".weight", w.astype(np.float16) if f16 else w, GGUF_F16 if f16 else GGUF_F32))
+        tensors.append((name + ".bias", b.reshape(1, oc, 1, 1), GGUF_F32))
+    if len(sd) != len(tensors):
+        sys.exit("%s: %d tensors, an AnimeSR network with %s blocks has %d" % (src, len(sd), blocks, len(tensors)))
+    if blocks != (5, 3, 2):
+        sys.exit("%s: blocks %s; the radius is only measured for AnimeSR v2's (5, 3, 2)" % (src, blocks))
+    return sha, (netscale, num_feat, blocks), tensors
+
 
 def main():
     args, pair, f16 = [], None, False
@@ -220,6 +279,29 @@ def main():
     src, dst = args
 
     # --- read and check everything before writing anything -----------------
+    if "recurrent_cell.conv_s1_first.0.weight" in state_dict(src):
+        if pair:
+            sys.exit("--pair is for Real-ESRGAN Compact models; %s is an AnimeSR model" % src)
+        sha, (scale, num_feat, blocks), tensors = read_animesr(src, f16)
+        kvs = [
+            kv_str("general.architecture", "upscale"),
+            kv_u32("general.alignment", ALIGN),
+            kv_str("upscale.arch", "animesr-v2"),
+            kv_u32("upscale.scale", scale),
+            kv_u32("upscale.num_feat", num_feat),
+            kv_u32("upscale.num_block_s1", blocks[0]),
+            kv_u32("upscale.num_block_s2", blocks[1]),
+            kv_u32("upscale.num_block_s4", blocks[2]),
+            kv_str("upscale.act_type", "leakyrelu-0.1"),
+            kv_u32("upscale.receptive_radius", ANIMESR_V2_RADIUS),
+            kv_str("upscale.source_sha256", sha),
+        ]
+        write(dst, kvs, tensors)
+        print("%s: animesr-v2, scale %d, num_feat %d, blocks %d/%d/%d, %d tensors, %d parameters, kernels %s, source sha256 %s"
+              % (dst, scale, num_feat, blocks[0], blocks[1], blocks[2], len(tensors),
+                 sum(int(np.prod(a.shape)) for _, a, _ in tensors), "F16" if f16 else "F32", sha[:16]))
+        return
+
     if "conv_first.weight" in state_dict(src):
         if pair:
             sys.exit("--pair is for Real-ESRGAN Compact models; %s is an RRDBNet" % src)

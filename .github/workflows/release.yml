@@ -1,9 +1,9 @@
 name: Release
 
-# Builds the upscale models from the official Real-ESRGAN weights and
-# publishes them with a SHA-256 sidecar per file and a signed manifest.json:
-# the shape the whisper and stemsplit models have, so the media server can
-# verify them with the code it already has.
+# Builds the upscale models from the official weights of Real-ESRGAN and of
+# AnimeSR and publishes them with a SHA-256 sidecar per file and a signed
+# manifest.json: the shape the whisper and stemsplit models have, so the media
+# server can verify them with the code it already has.
 #
 # build.sh does the building and holds every hash: the official weights are
 # fetched by a fixed URL and checked, and each model must come out with the
@@ -77,7 +77,7 @@ jobs:
         run: |
           set -eu
           bash build.sh release
-          test "$(find release -maxdepth 1 -name '*.gguf' | wc -l)" -eq 4
+          test "$(find release -maxdepth 1 -name '*.gguf' | wc -l)" -eq 5
           ls -l release/
 
       - name: Choose the release tag
@@ -144,7 +144,7 @@ jobs:
           {
             echo "The models of the \`upscale\` video filter of nomercy-ffmpeg."
             echo
-            echo "Converted from the official Real-ESRGAN weights (BSD 3-Clause, Xintao Wang) with converter/convert.py of this repository at commit $GITHUB_SHA. The weights are copied bit for bit. Each file has the SHA-256 written in build.sh, so a model that has not changed has the same bytes in every release."
+            echo "Converted from the official weights of Real-ESRGAN (BSD 3-Clause, Xintao Wang) and of AnimeSR (Apache 2.0, Tencent) with converter/convert.py of this repository at commit $GITHUB_SHA. The weights are copied bit for bit. Each file has the SHA-256 written in build.sh, so a model that has not changed has the same bytes in every release."
             echo
             echo '```'
             for f in release/*.gguf; do
@@ -154,7 +154,9 @@ jobs:
             echo
             echo "\`realesr-general-x4v3.gguf\` holds the model and its weak-denoise twin; the filter's \`denoise\` option blends them."
             echo
-            echo "These models were not made by NoMercy Entertainment. See NOTICE-realesrgan-models.md for the sources and the licence."
+            echo "\`AnimeSR_v2.gguf\` is a video model: the filter gives its frames one frame later and starts anew at a change of scene. The two RRDBNet models need the filter from version 0.2.0 on, AnimeSR v2 from 0.3.0 on."
+            echo
+            echo "These models were not made by NoMercy Entertainment. See NOTICE-realesrgan-models.md and NOTICE-animesr-models.md for the sources and the licences."
             echo
             echo "Every file has a .sha256 sidecar; manifest.json lists them all and manifest.json.sig signs it."
           } > release-notes.md

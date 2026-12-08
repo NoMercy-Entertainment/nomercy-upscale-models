@@ -16,12 +16,12 @@ fails=0
 ok()  { echo "ok    $1"; }
 bad() { echo "FAIL  $1"; [ $# -gt 1 ] && echo "      $2"; fails=$((fails + 1)); }
 
-MODELS="RealESRGAN_x2plus.gguf RealESRGAN_x4plus.gguf realesr-animevideov3.gguf realesr-general-x4v3.gguf"
+MODELS="AnimeSR_v2.gguf RealESRGAN_x2plus.gguf RealESRGAN_x4plus.gguf realesr-animevideov3.gguf realesr-general-x4v3.gguf"
 # in the order of the bytes, whatever the machine's language
-FILES="NOTICE-realesrgan-models.md RealESRGAN_x2plus.gguf RealESRGAN_x2plus.gguf.sha256 RealESRGAN_x4plus.gguf RealESRGAN_x4plus.gguf.sha256 realesr-animevideov3.gguf realesr-animevideov3.gguf.sha256 realesr-general-x4v3.gguf realesr-general-x4v3.gguf.sha256"
+FILES="AnimeSR_v2.gguf AnimeSR_v2.gguf.sha256 NOTICE-animesr-models.md NOTICE-realesrgan-models.md RealESRGAN_x2plus.gguf RealESRGAN_x2plus.gguf.sha256 RealESRGAN_x4plus.gguf RealESRGAN_x4plus.gguf.sha256 realesr-animevideov3.gguf realesr-animevideov3.gguf.sha256 realesr-general-x4v3.gguf realesr-general-x4v3.gguf.sha256"
 
 # 1. a build gives the files of a release, and nothing else
-name="a build gives the four models, a .sha256 for each, and the notice"
+name="a build gives the five models, a .sha256 for each, and the two notices"
 if out="$(bash "$root/build.sh" "$tmp/release" "$cache" 2>&1)"; then
     have="$(cd "$tmp/release" && ls -A | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
     if [ "$have" = "$FILES" ]; then ok "$name"; else bad "$name" "the folder has: $have"; fi
@@ -50,7 +50,7 @@ done
 if [ -z "$what" ]; then ok "$name"; else bad "$name" "$what"; fi
 
 # 4. the notice names every source file by its SHA-256 and carries the licence
-name="the notice names the five source files by SHA-256 and holds the BSD licence"
+name="the Real-ESRGAN notice names its five source files by SHA-256 and holds the BSD licence"
 what=""
 for sum in b8a8376811077954d82ca3fcf476f1ac3da3e8a68a4f4d71363008000a18b75d \
            8dc7edb9ac80ccdc30c3a5dca6616509367f05fbc184ad95b731f05bece96292 \
@@ -61,6 +61,18 @@ for sum in b8a8376811077954d82ca3fcf476f1ac3da3e8a68a4f4d71363008000a18b75d \
 done
 grep -q "Copyright (c) 2021, Xintao Wang" "$tmp/release/NOTICE-realesrgan-models.md" 2>/dev/null || what="$what no copyright line;"
 grep -q "Redistributions in binary form must reproduce" "$tmp/release/NOTICE-realesrgan-models.md" 2>/dev/null || what="$what no licence text;"
+if [ -z "$what" ]; then ok "$name"; else bad "$name" "$what"; fi
+
+# 4b. AnimeSR's licence asks for the licence itself, the copyright line and a
+# statement of what was changed
+name="the AnimeSR notice names its source file by SHA-256, holds the Apache licence and says what was changed"
+what=""
+n="$tmp/release/NOTICE-animesr-models.md"
+grep -q "d0f29c8966b53718828bd424bbdc306e7ff0cbf6350beadaf8b5b2500b108548" "$n" 2>/dev/null || what="$what the source's SHA-256 is not in it;"
+grep -q "Copyright (C) 2022 THL A29 Limited, a Tencent company" "$n" 2>/dev/null || what="$what no copyright line;"
+grep -q "Version 2.0, January 2004" "$n" 2>/dev/null || what="$what no licence text;"
+grep -q "END OF TERMS AND CONDITIONS" "$n" 2>/dev/null || what="$what the licence text is cut short;"
+grep -q "What was changed" "$n" 2>/dev/null || what="$what it does not say what was changed;"
 if [ -z "$what" ]; then ok "$name"; else bad "$name" "$what"; fi
 
 # refused <test name> <text> <command...>: fails, says <text>, and leaves no out dir
@@ -88,7 +100,7 @@ refused "a weight file that is not the official one is refused" "realesr-general
     bash "$root/build.sh" "$tmp/refused" "$tmp/cache"
 
 # 7. a model that does not come out with the SHA-256 written in build.sh
-mkdir -p "$tmp/copy" && cp -r "$root/build.sh" "$root/converter" "$root/NOTICE-realesrgan-models.md" "$tmp/copy/"
+mkdir -p "$tmp/copy" && cp -r "$root/build.sh" "$root/converter" "$root"/NOTICE-*.md "$tmp/copy/"
 sed 's/d2f6f7aae29093ffc48fac93f990c2fb323715b85aab5cc71b05775f47a95d0f/0000000000000000000000000000000000000000000000000000000000000000/' \
     "$root/build.sh" >"$tmp/copy/build.sh"
 refused "a model with another SHA-256 than the one written down is refused" "realesr-animevideov3.gguf does not have the SHA-256" \
