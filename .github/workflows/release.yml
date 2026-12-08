@@ -154,7 +154,7 @@ jobs:
             echo
             echo "\`realesr-general-x4v3.gguf\` holds the model and its weak-denoise twin; the filter's \`denoise\` option blends them."
             echo
-            echo "\`AnimeSR_v2.gguf\` is a video model: the filter gives its frames one frame later and starts anew at a change of scene. The two RRDBNet models need the filter from version 0.2.0 on, AnimeSR v2 from 0.3.0 on."
+            echo "\`AnimeSR_v2.gguf\` is a video model: the filter gives its frames one frame later and starts anew at a change of scene. All five models run in the filter from its first release, 0.1.0, on."
             echo
             echo "These models were not made by NoMercy Entertainment. See NOTICE-realesrgan-models.md and NOTICE-animesr-models.md for the sources and the licences."
             echo

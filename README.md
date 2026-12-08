@@ -27,7 +27,7 @@ asks for these models, and an ffmpeg that has the filter.
 | `.github/workflows/release.yml` | ran twice: for `v2026.12.08` with the two compact models, and for `v2026.12.08.2231` with all five |
 | The latest release, checked from outside | the signature is valid for the key the media server embeds; every file agrees with the manifest and with its `.sha256`; every model is byte for byte the file the filter's tests ran on, on the CPU and on a GPU |
 | The tests' files | in releases of their own, pre-releases; the newest is `test-fixtures-2026.12.08.2231`; see "Test files" |
-| The filter itself | not in a released nomercy-ffmpeg yet |
+| The filter itself | released as `v0.1.0` of ffmpeg-upscale; not in a released nomercy-ffmpeg yet |
 | The media server | does not ask for these models yet |
 
 ## Models
@@ -51,15 +51,14 @@ asks for these models, and an ffmpeg that has the filter.
   `AnimeSR_v2`.
 - `RealESRGAN_x4plus` and `RealESRGAN_x2plus` are the quality tier for live
   action: a network thirty times the work of the compact ones, for a job that
-  may take a night. The first enlarges four times, the second two times. They
-  need the filter from version 0.2.0 on.
+  may take a night. The first enlarges four times, the second two times.
 - `AnimeSR_v2` is a video model for animation. It does not take a frame at a
   time: it looks at the frame before and the frame after, and remembers the
   scene. The filter therefore gives its frames one frame later, and starts
   the model anew at a change of scene, which it finds the way FFmpeg's
   `scdet` does (the filter's `scene` option is the threshold). It is one and
-  a half to two times the work of the compact models. It needs the filter
-  from version 0.3.0 on.
+  a half to two times the work of the compact models.
+- All five run in the filter from its first release on, `v0.1.0`.
 - A frame is computed in tiles when it does not fit in memory in one piece.
   With the compact models and with `AnimeSR_v2` that changes nothing in the
   picture. The RRDBNet
@@ -183,4 +182,7 @@ ffmpeg -i dvd.mkv -vf "scale=in_color_matrix=bt601:in_range=tv:out_range=pc,form
 ```
 
 This is a filter for converting ahead of time, not for playing live: a desktop
-GPU with 8 GB does a 720x576 frame in about 0.1 s, a CPU in several seconds.
+GPU with 8 GB does a 720x576 frame in about 0.14 s with a compact model, a CPU
+in several seconds. On a GPU the filter gives the CPU's picture to rounding by
+default; its option `gpu_exact=0` is a quarter to a third faster and off by up
+to 0.011 of the full scale.
