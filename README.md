@@ -13,8 +13,8 @@ signature and the file hashes, and place the models next to its ffmpeg binary.
 
 ## Where this stands
 
-**No models are published yet.** The repository is private and on Forgejo
-until its first models release; it then moves to the NoMercy-Entertainment
+**No models are published yet.** The repository is on Forgejo, public, until
+its first models release; it then moves to the NoMercy-Entertainment
 organisation on GitHub, where the release workflow can run.
 
 | What | State |
